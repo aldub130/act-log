@@ -381,7 +381,12 @@ body {
         <div class="ct">Historique musculation</div>
         <div id="hist-list"></div>
       </div>
-      <button class="fab" onclick="exportCSV()">⬇ Exporter mes données</button>
+      <div style="display:flex;gap:8px">
+        <button class="fab" style="flex:1;font-size:13px" onclick="exportCSV()">⬇ Export CSV</button>
+        <button class="fab" style="flex:1;font-size:13px;background:var(--g4)" onclick="backupJSON()">☁️ Sauvegarder</button>
+        <button class="fab" style="flex:1;font-size:13px;background:var(--a4)" onclick="document.getElementById('restore-input').click()">⬆️ Restaurer</button>
+      </div>
+      <input type="file" id="restore-input" accept=".json" style="display:none" onchange="restoreJSON(this)">
     </div>
 
   </div>
@@ -764,6 +769,42 @@ function toggleUnit(){
   localStorage.setItem('fittrack_unit', weightUnit);
   const btn = document.getElementById('unit-toggle');
   if(btn) btn.textContent = weightUnit;
+}
+
+function backupJSON() {
+  const data = JSON.stringify(DB, null, 2);
+  const blob = new Blob([data], { type: 'application/json;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'fittrack_backup_' + todayStr() + '.json';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function restoreJSON(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      const data = JSON.parse(e.target.result);
+      if (!data.sessions) throw new Error('Fichier invalide');
+      if (!confirm('Restaurer les données ? Cela remplacera toutes tes données actuelles.')) {
+        input.value = '';
+        return;
+      }
+      DB = data;
+      if (!DB.activities) DB.activities = [];
+      save();
+      buildDashboard();
+      alert('✅ Données restaurées avec succès !');
+    } catch(err) {
+      alert('❌ Fichier invalide. Assure-toi de sélectionner un fichier de sauvegarde FitTrack.');
+    }
+    input.value = '';
+  };
+  reader.readAsText(file);
 }
 
 function exportCSV() {
