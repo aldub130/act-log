@@ -247,13 +247,6 @@ body {
 .hist-line { font-size: 12px; color: var(--text); margin-bottom: 2px; }
 .hist-line span { color: var(--text3); font-family: 'DM Mono', monospace; font-size: 11px; }
 
-/* OTHER ACTIVITY */
-.other-row {
-  display: flex; align-items: center; gap: 11px;
-  padding: 9px 0; border-bottom: 0.5px solid var(--border);
-}
-.other-row:last-child { border-bottom: none; }
-
 /* ADD BUTTON */
 .fab {
   background: var(--t4); color: #fff; border: none;
@@ -302,14 +295,6 @@ body {
   font-family: 'DM Sans', sans-serif; transition: all 0.15s;
 }
 .chip.sel { background: var(--tl); border-color: var(--tm); color: var(--t); }
-.type-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 13px; }
-.type-btn {
-  padding: 12px 8px; border-radius: var(--radius-sm);
-  border: 0.5px solid var(--border-med); background: var(--bg);
-  font-size: 13px; font-weight: 500; cursor: pointer; color: var(--text2);
-  font-family: 'DM Sans', sans-serif; text-align: center; transition: all 0.15s;
-}
-.type-btn.sel { background: var(--tl); border-color: var(--tm); color: var(--t); }
 .mact { display: flex; gap: 8px; margin-top: 4px; }
 .btn-cancel {
   flex: 1; padding: 12px; border-radius: var(--radius-sm);
@@ -324,13 +309,6 @@ body {
   font-family: 'DM Sans', sans-serif;
 }
 .section-sep { height: 0.5px; background: var(--border); margin: 4px 0; }
-
-/* CHART */
-.bar-chart { display: flex; align-items: flex-end; gap: 6px; height: 72px; margin-top: 6px; }
-.bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.bar-fill { width: 100%; border-radius: 4px 4px 0 0; background: var(--gl); min-height: 4px; transition: height 0.4s ease; }
-.bar-fill.hi { background: var(--gm); }
-.bar-lbl { font-size: 10px; color: var(--text3); font-family: 'DM Mono', monospace; }
 
 /* STREAK */
 .streak-row { display: flex; align-items: center; gap: 11px; padding: 8px 0; border-bottom: 0.5px solid var(--border); }
@@ -371,7 +349,7 @@ body {
         <div class="stat-box"><div class="sn" id="d-exos">0</div><div class="sl">exercices diff.</div></div>
       </div>
       <div class="card">
-        <div class="ct">Dernières activités</div>
+        <div class="ct">Dernières séances</div>
         <div id="dash-recent"></div>
       </div>
     </div>
@@ -433,21 +411,11 @@ body {
 <script>
 const MONTHS=['jan','fév','mar','avr','mai','jun','jul','aoû','sep','oct','nov','déc'];
 const DAYS_FR=['Dim','Lun','Mar','Mer','Jeu','Ven','Sam'];
-const PRESETS=['Bench Press','Squat','Deadlift','Shoulder Press','Push-Ups','Rowing','Bicep Curl','Back Extension','Machine Crunch','Pull-Ups','Leg Press','Lunges','Lat Pulldown','Chest Press','Assisted Pull-Ups', 'Leg Curl','Plank','Side Plank','Single Leg Glute Bridge','Single Leg Squat'];
-const ACT_TYPES=[
-  {key:'musculation',icon:'💪',label:'Musculation'},
-  {key:'course',icon:'🏃',label:'Course'},
-  {key:'escaliers',icon:'🪜',label:'Escaliers'},
-  {key:'velo',icon:'🚴',label:'Vélo'},
-  {key:'natation',icon:'🏊',label:'Natation'},
-  {key:'elliptique',icon:'🚴',label:'Elliptique'},
-  {key:'autre',icon:'⭐',label:'Autre'},
-];
+const PRESETS=['Bench Press','Squat','Deadlift','Shoulder Press','Push-Ups','Rowing','Bicep Curl','Back Extension','Machine Crunch','Pull-Ups','Leg Press','Lunges','Lat Pulldown','Chest Press','Assisted Pull-Ups','Leg Curl','Plank','Side Plank','Single Leg Glute Bridge','Single Leg Squat'];
 
 let DB = JSON.parse(localStorage.getItem('fittrack_db') || 'null') || { sessions:[], activities:[] };
 let selPreset = '';
-let selActType = 'course';
-let weightUnit = 'kg';
+let weightUnit = localStorage.getItem('fittrack_unit') || 'kg';
 
 function save(){ localStorage.setItem('fittrack_db', JSON.stringify(DB)); }
 function todayStr(){ return new Date().toISOString().split('T')[0]; }
@@ -459,7 +427,6 @@ function nav(view, btn){
   if(btn){ document.querySelectorAll('.nb').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); }
   if(view==='dashboard') buildDashboard();
   if(view==='musculation') buildMusculation();
-  if(view==='activites') buildActivites();
   if(view==='progression') buildProgression();
 }
 
@@ -475,7 +442,7 @@ function buildDashboard(){
   for(let i=0;i<7;i++){
     const d=new Date(now); d.setDate(now.getDate()-dow+i);
     const ds=d.toISOString().split('T')[0];
-    const hasAct = DB.activities.some(a=>a.date===ds) || DB.sessions.some(s=>s.date===ds&&s.exercises.length>0);
+    const hasAct = DB.sessions.some(s=>s.date===ds&&s.exercises.length>0);
     const isToday = ds===ts;
     const isFut = ds>ts;
     const col = document.createElement('div'); col.className='wday';
@@ -497,42 +464,27 @@ function buildDashboard(){
 
   // recent
   const el = document.getElementById('dash-recent');
-  const allRecent = [
-    ...DB.activities.map(a=>({...a,kind:'act'})),
-    ...DB.sessions.filter(s=>s.exercises.length>0).map(s=>({...s,kind:'muscu'}))
-  ].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
+  const allRecent = DB.sessions.filter(s=>s.exercises.length>0)
+    .sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
 
-  if(!allRecent.length){ el.innerHTML='<div class="empty">Aucune activité — c\'est le moment de commencer !</div>'; return; }
+  if(!allRecent.length){ el.innerHTML='<div class="empty">Aucune séance — c\'est le moment de commencer !</div>'; return; }
   el.innerHTML = allRecent.map(item=>{
-    if(item.kind==='muscu'){
-      const vol=item.exercises.reduce((t,e)=>t+e.sets.reduce((t2,st)=>t2+st.reps*st.weight,0),0);
-      return `<div class="workout-row">
-        <div class="wico muscu">💪</div>
-        <div class="winfo">
-          <div class="wname">Musculation</div>
-          <div class="wmeta">${fmtDate(item.date)} · ${item.exercises.map(e=>e.name).join(', ')}</div>
-        </div>
-        <span class="badge ok">${vol > 0 ? Math.round(vol).toLocaleString()+' kg' : 'Poids du corps'}</span>
-      </div>`;
-    } else {
-      const t = ACT_TYPES.find(t=>t.key===item.type)||ACT_TYPES[5];
-      const isPR = item.note&&item.note.toLowerCase().includes('record') || (item.details&&item.details.toLowerCase().includes('pr'));
-      return `<div class="workout-row">
-        <div class="wico ${item.type}">${t.icon}</div>
-        <div class="winfo">
-          <div class="wname">${t.label}</div>
-          <div class="wmeta">${fmtDate(item.date)} · ${item.duree} min${item.details?' · '+item.details:''}</div>
-        </div>
-        <span class="badge ${isPR?'pr':'ok'}">${isPR?'PR':'✓'}</span>
-      </div>`;
-    }
+    const vol=item.exercises.reduce((t,e)=>t+e.sets.reduce((t2,st)=>t2+st.reps*st.weight,0),0);
+    return `<div class="workout-row">
+      <div class="wico muscu">💪</div>
+      <div class="winfo">
+        <div class="wname">Musculation</div>
+        <div class="wmeta">${fmtDate(item.date)} · ${item.exercises.map(e=>e.name).join(', ')}</div>
+      </div>
+      <span class="badge ok">${vol > 0 ? Math.round(vol).toLocaleString()+' kg' : 'Poids du corps'}</span>
+    </div>`;
   }).join('');
 }
 
 function calcStreak(){
-const allDates = new Set([
-  ...DB.sessions.filter(s=>s.exercises.length>0).map(s=>s.date)
-]);
+  const allDates = new Set(
+    DB.sessions.filter(s=>s.exercises.length>0).map(s=>s.date)
+  );
   let streak=0, d=new Date();
   while(true){
     const ds=d.toISOString().split('T')[0];
@@ -617,7 +569,7 @@ function toggleSet(ei,si,btn){
 
 function addSet(ei){
   const s=getTodaySession();
-  const last=s.exercises[ei].sets.slice(-1)[0]||{reps:10,weight:20};
+  const last=s.exercises[ei].sets.slice(-1)[0]||{reps:10,weight:0};
   s.exercises[ei].sets.push({reps:last.reps,weight:last.weight,done:false});
   save(); renderExercises(s); renderSummary(s);
 }
@@ -645,46 +597,6 @@ function get1RM(name){
   return max>0?Math.round(max):null;
 }
 
-// ─── ACTIVITÉS ────────────────────────────────────────────────
-function buildActivites(){
-  // bar chart (monthly by week)
-  const now=new Date();
-  const weeks=['S1','S2','S3','S4','S5'];
-  const counts=[0,0,0,0,0];
-  DB.activities.forEach(a=>{
-    const d=new Date(a.date);
-    if(d.getMonth()===now.getMonth()&&d.getFullYear()===now.getFullYear()){
-      counts[Math.min(Math.floor((d.getDate()-1)/7),4)]++;
-    }
-  });
-  const maxC=Math.max(...counts,1);
-  document.getElementById('bar-chart').innerHTML=weeks.map((lbl,i)=>{
-    const h=Math.max(Math.round((counts[i]/maxC)*60),4);
-    const isHi=counts[i]===Math.max(...counts)&&counts[i]>0;
-    return `<div class="bar-col">
-      <div class="bar-fill${isHi?' hi':''}" style="height:${h}px"></div>
-      <div class="bar-lbl">${lbl}</div>
-    </div>`;
-  }).join('');
-
-  // all activities
-  const el=document.getElementById('all-activities');
-  const sorted=[...DB.activities].sort((a,b)=>b.date.localeCompare(a.date));
-  if(!sorted.length){el.innerHTML='<div class="empty">Aucune activité enregistrée</div>';return;}
-  el.innerHTML=sorted.map(a=>{
-    const t=ACT_TYPES.find(t=>t.key===a.type)||ACT_TYPES[5];
-    const isPR=a.note&&a.note.toLowerCase().includes('record')||(a.details&&a.details.toLowerCase().includes('pr'));
-    return `<div class="other-row">
-      <div class="wico ${a.type}">${t.icon}</div>
-      <div class="winfo">
-        <div class="wname">${t.label}</div>
-        <div class="wmeta">${fmtDate(a.date)} · ${a.duree} min${a.details?' · '+a.details:''}${a.note?' · '+a.note:''}</div>
-      </div>
-      ${isPR?'<span class="badge pr">PR</span>':''}
-    </div>`;
-  }).join('');
-}
-
 // ─── PROGRESSION ──────────────────────────────────────────────
 function buildProgression(){
   // PRs
@@ -700,19 +612,18 @@ function buildProgression(){
         <div class="prog-ico">💪</div>
         <div class="prog-name">${name}</div>
         <div class="prog-right">
-          <div class="prog-val">${best.weight} kg × ${best.reps}</div>
-          <div class="prog-sub">1RM estimé : ${e1rm} kg</div>
+          <div class="prog-val">${best.weight > 0 ? best.weight+' kg × '+best.reps : best.reps+' reps'}</div>
+          ${e1rm && best.weight > 0 ? '<div class="prog-sub">1RM estimé : '+e1rm+' kg</div>' : ''}
         </div>
       </div>`;
     }).join('');
   }
 
   // streaks
-  const allDates=new Set([
-    ...DB.activities.map(a=>a.date),
-    ...DB.sessions.filter(s=>s.exercises.length>0).map(s=>s.date)
-  ]);
-  let curStreak=0,bestStreak=0,cur=0;
+  const allDates=new Set(
+    DB.sessions.filter(s=>s.exercises.length>0).map(s=>s.date)
+  );
+  let curStreak=0,bestStreak=0;
   const d=new Date();
   while(true){
     const ds=d.toISOString().split('T')[0];
@@ -725,7 +636,6 @@ function buildProgression(){
     if(i===0){consecutive=1;}
     else{
       const prev=new Date(sorted[i-1]); prev.setDate(prev.getDate()+1);
-      const curr=new Date(ds);
       if(prev.toISOString().split('T')[0]===ds) consecutive++;
       else consecutive=1;
     }
@@ -735,7 +645,7 @@ function buildProgression(){
   document.getElementById('streak-list').innerHTML=`
     <div class="streak-row"><div class="streak-ico">🔥</div><div class="streak-info"><div class="streak-title">Série actuelle</div><div class="streak-sub">Jours consécutifs</div></div><div class="streak-val">${curStreak} j</div></div>
     <div class="streak-row"><div class="streak-ico">🏆</div><div class="streak-info"><div class="streak-title">Meilleure série</div><div class="streak-sub">Record personnel</div></div><div class="streak-val">${bestStreak} j</div></div>
-    <div class="streak-row"><div class="streak-ico">📊</div><div class="streak-info"><div class="streak-title">Séances totales</div><div class="streak-sub">Toutes activités</div></div><div class="streak-val">${allDates.size}</div></div>`;
+    <div class="streak-row"><div class="streak-ico">📊</div><div class="streak-info"><div class="streak-title">Séances totales</div><div class="streak-sub">Musculation</div></div><div class="streak-val">${allDates.size}</div></div>`;
 
   // history
   const histEl=document.getElementById('hist-list');
@@ -749,7 +659,7 @@ function buildProgression(){
         <span class="hist-vol">${vol > 0 ? Math.round(vol).toLocaleString()+' kg' : '—'}</span>
       </div>
       ${s.exercises.map(e=>{
-        const sDesc=e.sets.map(st=>`${st.reps}×${st.weight}kg`).join(', ');
+        const sDesc=e.sets.map(st=>st.weight > 0 ? `${st.reps}×${st.weight}kg` : `${st.reps} reps`).join(', ');
         return `<div class="hist-line">${e.name} <span>${sDesc}</span></div>`;
       }).join('')}
     </div>`;
@@ -762,6 +672,8 @@ function openExModal(){
   selPreset='';
   el.innerHTML=PRESETS.map(p=>`<div class="chip" onclick="selP('${p}',this)">${p}</div>`).join('');
   document.getElementById('ex-custom').value='';
+  document.getElementById('ex-poids').value='';
+  document.getElementById('unit-toggle').textContent = weightUnit;
   document.getElementById('modal-ex').classList.add('open');
 }
 
@@ -781,36 +693,13 @@ function saveExercise(){
   const poidsRaw = parseFloat(document.getElementById('ex-poids').value)||0;
   const poids = weightUnit === 'lbs' ? Math.round(poidsRaw * 0.453592 * 100) / 100 : poidsRaw;
   const s=getTodaySession();
-  s.exercises.push({name,sets:Array.from({length:sets},(_,i)=>({reps,weight:poids,done:false}))});
+  s.exercises.push({name,sets:Array.from({length:sets},()=>({reps,weight:poids,done:false}))});
   save(); closeModals(); buildMusculation();
-}
-
-function openActModal(){
-  const tg=document.getElementById('type-grid');
-  tg.innerHTML=ACT_TYPES.map(t=>`<div class="type-btn${t.key===selActType?' sel':''}" onclick="selType('${t.key}',this)">${t.icon} ${t.label}</div>`).join('');
-  document.getElementById('act-duree').value='30';
-  document.getElementById('act-details').value='';
-  document.getElementById('act-note').value='';
-  document.getElementById('modal-act').classList.add('open');
-}
-
-function selType(key,el){
-  selActType=key;
-  document.querySelectorAll('#type-grid .type-btn').forEach(b=>b.classList.remove('sel'));
-  el.classList.add('sel');
-}
-
-function saveActivity(){
-  const duree=parseInt(document.getElementById('act-duree').value)||30;
-  const details=document.getElementById('act-details').value.trim();
-  const note=document.getElementById('act-note').value.trim();
-  DB.activities.push({id:Date.now(),type:selActType,date:todayStr(),duree,details,note});
-  save(); closeModals(); buildActivites();
 }
 
 function closeModals(){
   document.querySelectorAll('.modal-bg').forEach(m=>m.classList.remove('open'));
-  // Réinitialise le modal exercice après affichage d'une séance passée
+  // Réinitialise le modal exercice (au cas où showSession l'aurait modifié)
   const modal = document.querySelector('#modal-ex .modal');
   modal.innerHTML = `
     <div class="modal-title">Ajouter un exercice</div>
@@ -823,81 +712,19 @@ function closeModals(){
       <div class="frow"><div class="flbl">Séries</div><input type="number" id="ex-sets" value="3" min="1" max="20" inputmode="numeric"></div>
       <div class="frow"><div class="flbl">Reps</div><input type="number" id="ex-reps" value="10" min="1" max="100" inputmode="numeric"></div>
       <div class="frow"><div class="flbl">Poids <button id="unit-toggle" onclick="toggleUnit()" style="background:var(--tl);border:0.5px solid var(--tm);color:var(--t);border-radius:20px;font-size:11px;font-weight:600;padding:2px 8px;cursor:pointer;font-family:'DM Sans',sans-serif">${weightUnit}</button></div><input type="number" id="ex-poids" placeholder="Poids" min="0" max="500" step="0.5" inputmode="decimal"></div>
+    </div>
     <div class="mact">
       <button class="btn-cancel" onclick="closeModals()">Annuler</button>
       <button class="btn-save" onclick="saveExercise()">Ajouter</button>
     </div>`;
 }
 
-// ─── INIT ─────────────────────────────────────────────────────
-function init(){
-  const now=new Date();
-  document.getElementById('hdr-date').textContent=
-    DAYS_FR[now.getDay()]+' '+now.getDate()+' '+MONTHS[now.getMonth()]+' '+now.getFullYear();
-  buildDashboard();
-}
-
-function exportCSV() {
-  const lines = [];
-
-  // En-tête
-  lines.push('Type,Date,Exercice,Série,Reps,Poids(kg),Volume(kg),Durée(min),Détails,Note');
-
-  // Séances musculation
-  DB.sessions.forEach(s => {
-    s.exercises.forEach(ex => {
-      ex.sets.forEach((st, si) => {
-        lines.push([
-          'Musculation',
-          s.date,
-          ex.name,
-          si + 1,
-          st.reps,
-          st.weight,
-          st.reps * st.weight,
-          '',
-          '',
-          ''
-        ].join(','));
-      });
-    });
-  });
-
-  // Autres activités
-  DB.activities.forEach(a => {
-    const type = ACT_TYPES.find(t => t.key === a.type)?.label || a.type;
-    lines.push([
-      type,
-      a.date,
-      '',
-      '',
-      '',
-      '',
-      '',
-      a.duree,
-      a.details || '',
-      a.note || ''
-    ].join(','));
-  });
-
-  // Téléchargement
-  const csv = lines.join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'fittrack_' + todayStr() + '.csv';
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
 function showSession(date){
   const s = DB.sessions.find(s=>s.date===date);
   if(!s || !s.exercises.length) return;
 
-  const MONTHS_LOCAL = ['jan','fév','mar','avr','mai','jun','jul','aoû','sep','oct','nov','déc'];
   const d = new Date(date);
-  const label = d.getDate()+' '+MONTHS_LOCAL[d.getMonth()]+' '+d.getFullYear();
+  const label = d.getDate()+' '+MONTHS[d.getMonth()]+' '+d.getFullYear();
 
   let html = `<div style="margin-bottom:12px;font-size:13px;font-weight:600;color:var(--text2)">${label}</div>`;
 
@@ -922,7 +749,6 @@ function showSession(date){
     </div><hr class="ex-divider">`;
   });
 
-  // Affiche dans le modal existant en mode lecture seule
   const modal = document.querySelector('#modal-ex .modal');
   modal.innerHTML = `
     <div class="modal-title">Séance passée</div>
@@ -935,7 +761,45 @@ function showSession(date){
 
 function toggleUnit(){
   weightUnit = weightUnit === 'kg' ? 'lbs' : 'kg';
-  document.getElementById('unit-toggle').textContent = weightUnit;
+  localStorage.setItem('fittrack_unit', weightUnit);
+  const btn = document.getElementById('unit-toggle');
+  if(btn) btn.textContent = weightUnit;
+}
+
+function exportCSV() {
+  const lines = [];
+  lines.push('Type,Date,Exercice,Série,Reps,Poids(kg),Volume(kg)');
+  DB.sessions.forEach(s => {
+    s.exercises.forEach(ex => {
+      ex.sets.forEach((st, si) => {
+        lines.push([
+          'Musculation',
+          s.date,
+          ex.name,
+          si + 1,
+          st.reps,
+          st.weight,
+          st.reps * st.weight
+        ].join(','));
+      });
+    });
+  });
+  const csv = lines.join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'fittrack_' + todayStr() + '.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ─── INIT ─────────────────────────────────────────────────────
+function init(){
+  const now=new Date();
+  document.getElementById('hdr-date').textContent=
+    DAYS_FR[now.getDay()]+' '+now.getDate()+' '+MONTHS[now.getMonth()]+' '+now.getFullYear();
+  buildDashboard();
 }
 
 init();
