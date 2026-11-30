@@ -406,6 +406,14 @@ body {
       <div class="frow"><div class="flbl">Reps</div><input type="number" id="ex-reps" value="10" min="1" max="100" inputmode="numeric"></div>
       <div class="frow"><div class="flbl">Poids <button id="unit-toggle" onclick="toggleUnit()" style="background:var(--tl);border:0.5px solid var(--tm);color:var(--t);border-radius:20px;font-size:11px;font-weight:600;padding:2px 8px;cursor:pointer;font-family:'DM Sans',sans-serif">kg</button></div><input type="number" id="ex-poids" placeholder="Poids" min="0" max="500" step="0.5" inputmode="decimal"></div>
     </div>
+    <div class="frow"><div class="flbl">Durée par série (optionnel)</div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input type="number" id="ex-durmin" placeholder="0" min="0" max="99" inputmode="numeric" style="flex:1">
+        <span style="color:var(--text3);font-size:13px">min</span>
+        <input type="number" id="ex-dursec" placeholder="0" min="0" max="59" inputmode="numeric" style="flex:1">
+        <span style="color:var(--text3);font-size:13px">sec</span>
+      </div>
+    </div>
     <div class="mact">
       <button class="btn-cancel" onclick="closeModals()">Annuler</button>
       <button class="btn-save" onclick="saveExercise()">Ajouter</button>
@@ -523,24 +531,35 @@ function renderExercises(session){
     const vol = ex.sets.reduce((t,st)=>t+st.reps*st.weight,0);
     const best = getBestSet(ex.name);
     const isPR = ex.sets.some(st=>best && st.weight>=(best.weight) && st.reps>=(best.reps) && session.date===todayStr());
-    const rows = ex.sets.map((st,si)=>`<tr>
-      <td>Série ${si+1}</td>
-      <td><input class="num-in" type="number" value="${st.reps}" min="1" max="100" inputmode="numeric" onchange="updateSet(${ei},${si},'reps',this.value)"> reps</td>
-      <td><input class="num-in" type="number" value="${st.weight}" min="0" max="500" step="0.5" inputmode="decimal" onchange="updateSet(${ei},${si},'weight',this.value)"> kg</td>
-      <td><button class="chk-btn${st.done?' done':''}" onclick="toggleSet(${ei},${si},this)">${st.done?'✓':'○'}</button></td>
-    </tr>`).join('');
+    const hasDuration = ex.sets.some(st=>st.durMin||st.durSec);
+    const rows = ex.sets.map((st,si)=>{
+      const durCell = hasDuration
+        ? `<td><input class="num-in" type="number" value="${st.durMin||0}" min="0" max="99" inputmode="numeric" style="width:40px" onchange="updateSet(${ei},${si},'durMin',this.value)">m <input class="num-in" type="number" value="${st.durSec||0}" min="0" max="59" inputmode="numeric" style="width:40px" onchange="updateSet(${ei},${si},'durSec',this.value)">s</td>`
+        : '';
+      return `<tr>
+        <td>Série ${si+1}</td>
+        <td><input class="num-in" type="number" value="${st.reps}" min="0" max="100" inputmode="numeric" onchange="updateSet(${ei},${si},'reps',this.value)"> reps</td>
+        <td><input class="num-in" type="number" value="${st.weight}" min="0" max="500" step="0.5" inputmode="decimal" onchange="updateSet(${ei},${si},'weight',this.value)"> kg</td>
+        ${durCell}
+        <td><button class="chk-btn${st.done?' done':''}" onclick="toggleSet(${ei},${si},this)">${st.done?'✓':'○'}</button></td>
+      </tr>`;
+    }).join('');
+    const durHeader = hasDuration ? '<th>Durée</th>' : '';
     return `<div class="ex-block">
       <div class="ex-head">
         <div class="ex-title">${ex.name}</div>
         <span class="vol-pill">${vol > 0 ? Math.round(vol).toLocaleString()+' kg' : 'Poids du corps'}</span>
         ${isPR?'<span class="pr-pill">PR !</span>':''}
-        <button class="rm-btn" onclick="removeEx(${ei})">×</button>
+        <button class="rm-btn" title="Supprimer" onclick="removeEx(${ei})">×</button>
       </div>
       <table class="sets-tbl">
-        <thead><tr><th></th><th>Reps</th><th>Poids</th><th>✓</th></tr></thead>
+        <thead><tr><th></th><th>Reps</th><th>Poids</th>${durHeader}<th>✓</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
-      <button class="add-set-btn" onclick="addSet(${ei})">+ Ajouter une série</button>
+      <div style="display:flex;gap:6px;margin-top:6px">
+        <button class="add-set-btn" style="flex:2" onclick="addSet(${ei})">+ Série</button>
+        <button class="add-set-btn" style="flex:3" onclick="toggleDuration(${ei})">⏱ ${hasDuration?'Retirer durée':'Ajouter durée'}</button>
+      </div>
     </div>${ei<session.exercises.length-1?'<hr class="ex-divider">':''}`;
   }).join('');
 }
@@ -575,8 +594,20 @@ function toggleSet(ei,si,btn){
 function addSet(ei){
   const s=getTodaySession();
   const last=s.exercises[ei].sets.slice(-1)[0]||{reps:10,weight:0};
-  s.exercises[ei].sets.push({reps:last.reps,weight:last.weight,done:false});
+  s.exercises[ei].sets.push({reps:last.reps,weight:last.weight,durMin:last.durMin||0,durSec:last.durSec||0,done:false});
   save(); renderExercises(s); renderSummary(s);
+}
+
+function toggleDuration(ei){
+  const s=getTodaySession();
+  const ex=s.exercises[ei];
+  const hasDuration=ex.sets.some(st=>st.durMin||st.durSec);
+  if(hasDuration){
+    ex.sets.forEach(st=>{st.durMin=0;st.durSec=0;});
+  } else {
+    ex.sets.forEach(st=>{st.durMin=st.durMin||0;st.durSec=st.durSec||0;});
+  }
+  save(); renderExercises(s);
 }
 
 function removeEx(ei){
@@ -664,7 +695,11 @@ function buildProgression(){
         <span class="hist-vol">${vol > 0 ? Math.round(vol).toLocaleString()+' kg' : '—'}</span>
       </div>
       ${s.exercises.map(e=>{
-        const sDesc=e.sets.map(st=>st.weight > 0 ? `${st.reps}×${st.weight}kg` : `${st.reps} reps`).join(', ');
+        const sDesc=e.sets.map(st=>{
+          let d=st.weight > 0 ? `${st.reps}×${st.weight}kg` : `${st.reps} reps`;
+          if(st.durMin||st.durSec) d+=` ${st.durMin||0}m${st.durSec||0}s`;
+          return d;
+        }).join(', ');
         return `<div class="hist-line">${e.name} <span>${sDesc}</span></div>`;
       }).join('')}
     </div>`;
@@ -697,8 +732,10 @@ function saveExercise(){
   const reps=parseInt(document.getElementById('ex-reps').value)||10;
   const poidsRaw = parseFloat(document.getElementById('ex-poids').value)||0;
   const poids = weightUnit === 'lbs' ? Math.round(poidsRaw * 0.453592 * 100) / 100 : poidsRaw;
+  const durMin=parseInt(document.getElementById('ex-durmin').value)||0;
+  const durSec=parseInt(document.getElementById('ex-dursec').value)||0;
   const s=getTodaySession();
-  s.exercises.push({name,sets:Array.from({length:sets},()=>({reps,weight:poids,done:false}))});
+  s.exercises.push({name,sets:Array.from({length:sets},()=>({reps,weight:poids,durMin,durSec,done:false}))});
   save(); closeModals(); buildMusculation();
 }
 
@@ -717,6 +754,14 @@ function closeModals(){
       <div class="frow"><div class="flbl">Séries</div><input type="number" id="ex-sets" value="3" min="1" max="20" inputmode="numeric"></div>
       <div class="frow"><div class="flbl">Reps</div><input type="number" id="ex-reps" value="10" min="1" max="100" inputmode="numeric"></div>
       <div class="frow"><div class="flbl">Poids <button id="unit-toggle" onclick="toggleUnit()" style="background:var(--tl);border:0.5px solid var(--tm);color:var(--t);border-radius:20px;font-size:11px;font-weight:600;padding:2px 8px;cursor:pointer;font-family:'DM Sans',sans-serif">${weightUnit}</button></div><input type="number" id="ex-poids" placeholder="Poids" min="0" max="500" step="0.5" inputmode="decimal"></div>
+    </div>
+    <div class="frow"><div class="flbl">Durée par série (optionnel)</div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input type="number" id="ex-durmin" placeholder="0" min="0" max="99" inputmode="numeric" style="flex:1;padding:11px 12px;border-radius:var(--radius-sm);border:0.5px solid var(--border-med);background:var(--bg);font-size:14px;color:var(--text);font-family:'DM Sans',sans-serif;-webkit-appearance:none">
+        <span style="color:var(--text3);font-size:13px">min</span>
+        <input type="number" id="ex-dursec" placeholder="0" min="0" max="59" inputmode="numeric" style="flex:1;padding:11px 12px;border-radius:var(--radius-sm);border:0.5px solid var(--border-med);background:var(--bg);font-size:14px;color:var(--text);font-family:'DM Sans',sans-serif;-webkit-appearance:none">
+        <span style="color:var(--text3);font-size:13px">sec</span>
+      </div>
     </div>
     <div class="mact">
       <button class="btn-cancel" onclick="closeModals()">Annuler</button>
@@ -741,12 +786,13 @@ function showSession(date){
         <span class="vol-pill">${vol > 0 ? Math.round(vol).toLocaleString()+' kg' : 'Poids du corps'}</span>
       </div>
       <table class="sets-tbl">
-        <thead><tr><th></th><th>Reps</th><th>Poids</th><th>Statut</th></tr></thead>
+        <thead><tr><th></th><th>Reps</th><th>Poids</th><th>Durée</th><th>Statut</th></tr></thead>
         <tbody>
           ${ex.sets.map((st,si)=>`<tr>
             <td>Série ${si+1}</td>
             <td style="font-family:'DM Mono',monospace">${st.reps}</td>
             <td style="font-family:'DM Mono',monospace">${st.weight > 0 ? st.weight+' kg' : '—'}</td>
+            <td style="font-family:'DM Mono',monospace">${(st.durMin||st.durSec) ? (st.durMin||0)+'m'+(st.durSec||0)+'s' : '—'}</td>
             <td>${st.done ? '<span style="color:var(--g)">✓</span>' : '<span style="color:var(--text3)">○</span>'}</td>
           </tr>`).join('')}
         </tbody>
