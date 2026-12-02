@@ -318,6 +318,25 @@ body {
 .streak-title { font-size: 13px; font-weight: 500; }
 .streak-sub { font-size: 11px; color: var(--text3); margin-top: 1px; }
 .streak-val { font-size: 17px; font-weight: 600; color: var(--a4); }
+
+/* DATE PICKER */
+.date-nav {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 11px;
+}
+.date-nav-btn {
+  width: 32px; height: 32px; border-radius: 50%;
+  border: 0.5px solid var(--border-med); background: var(--bg);
+  font-size: 17px; color: var(--text2); cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.date-nav-btn:active { background: var(--border); }
+.date-nav-label {
+  font-size: 14px; font-weight: 600; color: var(--text);
+  cursor: pointer; padding: 4px 10px; border-radius: 20px;
+  border: 0.5px solid var(--border-med); background: var(--bg);
+}
+.date-nav-label.today { color: var(--t4); border-color: var(--tm); background: var(--tl); }
 </style>
 </head>
 <body>
@@ -357,7 +376,12 @@ body {
     <!-- MUSCULATION -->
     <div class="view" id="view-musculation">
       <div class="card">
-        <div class="ct">Séance du jour</div>
+        <div class="date-nav">
+          <button class="date-nav-btn" onclick="changeDay(-1)">‹</button>
+          <div class="date-nav-label" id="muscu-date-label" onclick="goToToday()"></div>
+          <button class="date-nav-btn" onclick="changeDay(1)">›</button>
+        </div>
+        <div class="ct" id="muscu-ct">Séance du jour</div>
         <div id="today-exercises"></div>
         <button class="add-ex-btn" onclick="openExModal()">＋ Ajouter un exercice</button>
       </div>
@@ -508,14 +532,44 @@ function calcStreak(){
 }
 
 // ─── MUSCULATION ─────────────────────────────────────────────
-function getTodaySession(){
-  let s = DB.sessions.find(s=>s.date===todayStr());
-  if(!s){ s={date:todayStr(),exercises:[]}; DB.sessions.push(s); save(); }
+let activeDate = todayStr();
+
+function getSession(date){
+  let s = DB.sessions.find(s=>s.date===date);
+  if(!s){ s={date,exercises:[]}; DB.sessions.push(s); save(); }
   return s;
 }
 
+function getTodaySession(){ return getSession(activeDate); }
+
+function changeDay(delta){
+  const d = new Date(activeDate);
+  d.setDate(d.getDate() + delta);
+  activeDate = d.toISOString().split('T')[0];
+  buildMusculation();
+}
+
+function goToToday(){
+  activeDate = todayStr();
+  buildMusculation();
+}
+
 function buildMusculation(){
-  const session = getTodaySession();
+  const isToday = activeDate === todayStr();
+  const label = document.getElementById('muscu-date-label');
+  const ct = document.getElementById('muscu-ct');
+  if(isToday){
+    label.textContent = "Aujourd'hui";
+    label.className = 'date-nav-label today';
+    ct.textContent = 'Séance du jour';
+  } else {
+    const d = new Date(activeDate);
+    const diff = Math.round((new Date(todayStr()) - d) / 86400000);
+    label.textContent = d.getDate()+' '+MONTHS[d.getMonth()]+' '+d.getFullYear();
+    label.className = 'date-nav-label';
+    ct.textContent = diff > 0 ? `Séance passée (il y a ${diff}j)` : `Séance future`;
+  }
+  const session = getSession(activeDate);
   renderExercises(session);
   renderSummary(session);
 }
@@ -530,7 +584,7 @@ function renderExercises(session){
   el.innerHTML = session.exercises.map((ex,ei)=>{
     const vol = ex.sets.reduce((t,st)=>t+st.reps*st.weight,0);
     const best = getBestSet(ex.name);
-    const isPR = ex.sets.some(st=>best && st.weight>=(best.weight) && st.reps>=(best.reps) && session.date===todayStr());
+    const isPR = ex.sets.some(st=>best && st.weight>=(best.weight) && st.reps>=(best.reps) && session.date===activeDate);
     const hasDuration = ex.sets.some(st=>st.durMin||st.durSec);
     const rows = ex.sets.map((st,si)=>{
       const durCell = hasDuration
@@ -577,14 +631,14 @@ function renderSummary(session){
 }
 
 function updateSet(ei,si,field,val){
-  const s=getTodaySession();
+  const s=getSession(activeDate);
   s.exercises[ei].sets[si][field]=parseFloat(val)||0;
   save();
   renderSummary(s);
 }
 
 function toggleSet(ei,si,btn){
-  const s=getTodaySession();
+  const s=getSession(activeDate);
   s.exercises[ei].sets[si].done=!s.exercises[ei].sets[si].done;
   save();
   btn.classList.toggle('done');
@@ -592,14 +646,14 @@ function toggleSet(ei,si,btn){
 }
 
 function addSet(ei){
-  const s=getTodaySession();
+  const s=getSession(activeDate);
   const last=s.exercises[ei].sets.slice(-1)[0]||{reps:10,weight:0};
   s.exercises[ei].sets.push({reps:last.reps,weight:last.weight,durMin:last.durMin||0,durSec:last.durSec||0,done:false});
   save(); renderExercises(s); renderSummary(s);
 }
 
 function toggleDuration(ei){
-  const s=getTodaySession();
+  const s=getSession(activeDate);
   const ex=s.exercises[ei];
   const hasDuration=ex.sets.some(st=>st.durMin||st.durSec);
   if(hasDuration){
@@ -611,7 +665,7 @@ function toggleDuration(ei){
 }
 
 function removeEx(ei){
-  const s=getTodaySession();
+  const s=getSession(activeDate);
   s.exercises.splice(ei,1);
   save(); renderExercises(s); renderSummary(s);
 }
@@ -734,7 +788,7 @@ function saveExercise(){
   const poids = weightUnit === 'lbs' ? Math.round(poidsRaw * 0.453592 * 100) / 100 : poidsRaw;
   const durMin=parseInt(document.getElementById('ex-durmin').value)||0;
   const durSec=parseInt(document.getElementById('ex-dursec').value)||0;
-  const s=getTodaySession();
+  const s=getSession(activeDate);
   s.exercises.push({name,sets:Array.from({length:sets},()=>({reps,weight:poids,durMin,durSec,done:false}))});
   save(); closeModals(); buildMusculation();
 }
