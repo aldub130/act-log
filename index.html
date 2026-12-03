@@ -453,6 +453,23 @@ const PRESETS=['Bench Press','Squat','Deadlift','Shoulder Press','Push-Ups','Row
 let DB = JSON.parse(localStorage.getItem('fittrack_db') || 'null') || { sessions:[], activities:[] };
 let selPreset = '';
 let weightUnit = localStorage.getItem('fittrack_unit') || 'kg';
+let customExercises = JSON.parse(localStorage.getItem('fittrack_custom_ex') || '[]');
+
+function saveCustomExercises(){ localStorage.setItem('fittrack_custom_ex', JSON.stringify(customExercises)); }
+
+function addCustomExercise(name){
+  if(!name) return;
+  const normalized = name.trim();
+  if(PRESETS.includes(normalized) || customExercises.includes(normalized)) return;
+  customExercises.push(normalized);
+  saveCustomExercises();
+}
+
+function removeCustomExercise(name){
+  customExercises = customExercises.filter(e=>e!==name);
+  saveCustomExercises();
+  openExModal();
+}
 
 function save(){ localStorage.setItem('fittrack_db', JSON.stringify(DB)); }
 function todayStr(){ return new Date().toISOString().split('T')[0]; }
@@ -764,7 +781,13 @@ function buildProgression(){
 function openExModal(){
   const el=document.getElementById('ex-presets');
   selPreset='';
-  el.innerHTML=PRESETS.map(p=>`<div class="chip" onclick="selP('${p}',this)">${p}</div>`).join('');
+  const allExercises = [...PRESETS];
+  let html = allExercises.map(p=>`<div class="chip" onclick="selP('${p.replace(/'/g,"\\'")}',this)">${p}</div>`).join('');
+  if(customExercises.length){
+    html += `<div style="width:100%;height:0.5px;background:var(--border);margin:4px 0"></div>`;
+    html += customExercises.map(p=>`<div class="chip" style="padding-right:6px" onclick="selP('${p.replace(/'/g,"\\'")}',this)">${p} <span onclick="event.stopPropagation();removeCustomExercise('${p.replace(/'/g,"\\'")}');" style="color:var(--text3);font-size:11px;margin-left:3px;cursor:pointer">×</span></div>`).join('');
+  }
+  el.innerHTML = html;
   document.getElementById('ex-custom').value='';
   document.getElementById('ex-poids').value='';
   document.getElementById('unit-toggle').textContent = weightUnit;
@@ -782,6 +805,7 @@ function saveExercise(){
   const custom=document.getElementById('ex-custom').value.trim();
   const name=custom||selPreset;
   if(!name){alert('Choisis ou saisis un exercice.');return;}
+  if(custom) addCustomExercise(custom);
   const sets=parseInt(document.getElementById('ex-sets').value)||3;
   const reps=parseInt(document.getElementById('ex-reps').value)||10;
   const poidsRaw = parseFloat(document.getElementById('ex-poids').value)||0;
@@ -797,10 +821,15 @@ function closeModals(){
   document.querySelectorAll('.modal-bg').forEach(m=>m.classList.remove('open'));
   // Réinitialise le modal exercice (au cas où showSession l'aurait modifié)
   const modal = document.querySelector('#modal-ex .modal');
+  let customChips = '';
+  if(customExercises.length){
+    customChips = `<div style="width:100%;height:0.5px;background:var(--border);margin:4px 0"></div>`
+      + customExercises.map(p=>`<div class="chip" style="padding-right:6px" onclick="selP('${p.replace(/'/g,"\\'")}',this)">${p} <span onclick="event.stopPropagation();removeCustomExercise('${p.replace(/'/g,"\\'")}');" style="color:var(--text3);font-size:11px;margin-left:3px;cursor:pointer">×</span></div>`).join('');
+  }
   modal.innerHTML = `
     <div class="modal-title">Ajouter un exercice</div>
     <div class="flbl">Exercice</div>
-    <div class="presets-wrap" id="ex-presets"></div>
+    <div class="presets-wrap" id="ex-presets">${PRESETS.map(p=>`<div class="chip" onclick="selP('${p}',this)">${p}</div>`).join('')}${customChips}</div>
     <div class="frow">
       <input type="text" id="ex-custom" placeholder="Ou saisir un exercice personnalisé...">
     </div>
