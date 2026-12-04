@@ -319,6 +319,39 @@ body {
 .streak-sub { font-size: 11px; color: var(--text3); margin-top: 1px; }
 .streak-val { font-size: 17px; font-weight: 600; color: var(--a4); }
 
+/* REORDER BUTTONS */
+.reorder-btn {
+  width: 26px; height: 26px; border-radius: 6px;
+  border: 0.5px solid var(--border-med); background: var(--bg);
+  font-size: 13px; color: var(--text3); cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.reorder-btn:active { background: var(--border); }
+.reorder-btn:disabled { opacity: 0.25; cursor: default; }
+
+/* TEMPLATE CARD */
+.tpl-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 0; border-bottom: 0.5px solid var(--border);
+}
+.tpl-row:last-child { border-bottom: none; }
+.tpl-name { flex: 1; font-size: 14px; font-weight: 500; }
+.tpl-meta { font-size: 11px; color: var(--text3); margin-top: 2px; }
+.tpl-actions { display: flex; gap: 6px; }
+.tpl-use-btn {
+  padding: 5px 11px; border-radius: 20px;
+  background: var(--tl); border: 0.5px solid var(--tm);
+  color: var(--t); font-size: 12px; font-weight: 600;
+  cursor: pointer; font-family: 'DM Sans', sans-serif;
+}
+.tpl-del-btn {
+  width: 28px; height: 28px; border-radius: 50%;
+  border: 0.5px solid var(--border-med); background: transparent;
+  color: var(--text3); font-size: 16px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+
 /* DATE PICKER */
 .date-nav {
   display: flex; align-items: center; justify-content: space-between;
@@ -383,7 +416,14 @@ body {
         </div>
         <div class="ct" id="muscu-ct">Séance du jour</div>
         <div id="today-exercises"></div>
-        <button class="add-ex-btn" onclick="openExModal()">＋ Ajouter un exercice</button>
+        <div style="display:flex;gap:6px;margin-top:6px">
+          <button class="add-ex-btn" style="flex:3" onclick="openExModal()">＋ Ajouter un exercice</button>
+          <button class="add-ex-btn" style="flex:2" onclick="openSaveTemplateModal()">📋 Sauvegarder</button>
+        </div>
+      </div>
+      <div class="card" id="card-templates" style="display:none">
+        <div class="ct">Modèles de séance</div>
+        <div id="templates-list"></div>
       </div>
       <div class="card" id="card-summary" style="display:none">
         <div class="ct">Résumé</div>
@@ -413,6 +453,21 @@ body {
       <input type="file" id="restore-input" accept=".json" style="display:none" onchange="restoreJSON(this)">
     </div>
 
+  </div>
+</div>
+
+<!-- MODAL TEMPLATE -->
+<div class="modal-bg" id="modal-tpl">
+  <div class="modal">
+    <div class="modal-title">Sauvegarder comme modèle</div>
+    <div class="frow">
+      <div class="flbl">Nom du modèle</div>
+      <input type="text" id="tpl-name" placeholder="ex: Push day, Jambes, Full body...">
+    </div>
+    <div class="mact">
+      <button class="btn-cancel" onclick="document.getElementById('modal-tpl').classList.remove('open')">Annuler</button>
+      <button class="btn-save" onclick="saveTemplate()">Sauvegarder</button>
+    </div>
   </div>
 </div>
 
@@ -454,8 +509,10 @@ let DB = JSON.parse(localStorage.getItem('fittrack_db') || 'null') || { sessions
 let selPreset = '';
 let weightUnit = localStorage.getItem('fittrack_unit') || 'kg';
 let customExercises = JSON.parse(localStorage.getItem('fittrack_custom_ex') || '[]');
+let templates = JSON.parse(localStorage.getItem('fittrack_templates') || '[]');
 
 function saveCustomExercises(){ localStorage.setItem('fittrack_custom_ex', JSON.stringify(customExercises)); }
+function saveTemplates(){ localStorage.setItem('fittrack_templates', JSON.stringify(templates)); }
 
 function addCustomExercise(name){
   if(!name) return;
@@ -589,6 +646,7 @@ function buildMusculation(){
   const session = getSession(activeDate);
   renderExercises(session);
   renderSummary(session);
+  renderTemplates();
 }
 
 function renderExercises(session){
@@ -621,6 +679,8 @@ function renderExercises(session){
         <div class="ex-title">${ex.name}</div>
         <span class="vol-pill">${vol > 0 ? Math.round(vol).toLocaleString()+' kg' : 'Poids du corps'}</span>
         ${isPR?'<span class="pr-pill">PR !</span>':''}
+        <button class="reorder-btn" onclick="moveEx(${ei},-1)" ${ei===0?'disabled':''}>↑</button>
+        <button class="reorder-btn" onclick="moveEx(${ei},1)" ${ei===session.exercises.length-1?'disabled':''}>↓</button>
         <button class="rm-btn" title="Supprimer" onclick="removeEx(${ei})">×</button>
       </div>
       <table class="sets-tbl">
@@ -685,6 +745,75 @@ function removeEx(ei){
   const s=getSession(activeDate);
   s.exercises.splice(ei,1);
   save(); renderExercises(s); renderSummary(s);
+}
+
+function moveEx(ei, delta){
+  const s=getSession(activeDate);
+  const target = ei + delta;
+  if(target < 0 || target >= s.exercises.length) return;
+  const tmp = s.exercises[ei];
+  s.exercises[ei] = s.exercises[target];
+  s.exercises[target] = tmp;
+  save(); renderExercises(s);
+}
+
+// ─── MODÈLES ──────────────────────────────────────────────────
+function openSaveTemplateModal(){
+  const s = getSession(activeDate);
+  if(!s.exercises.length){ alert('Aucun exercice à sauvegarder.'); return; }
+  document.getElementById('tpl-name').value = '';
+  document.getElementById('modal-tpl').classList.add('open');
+}
+
+function saveTemplate(){
+  const name = document.getElementById('tpl-name').value.trim();
+  if(!name){ alert('Donne un nom au modèle.'); return; }
+  const s = getSession(activeDate);
+  const exercises = s.exercises.map(ex=>({
+    name: ex.name,
+    sets: ex.sets.map(st=>({reps:st.reps, weight:st.weight, durMin:st.durMin||0, durSec:st.durSec||0, done:false}))
+  }));
+  templates.push({ id: Date.now(), name, exercises });
+  saveTemplates();
+  document.getElementById('modal-tpl').classList.remove('open');
+  buildMusculation();
+}
+
+function applyTemplate(id){
+  const tpl = templates.find(t=>t.id===id);
+  if(!tpl) return;
+  const s = getSession(activeDate);
+  if(s.exercises.length && !confirm('Remplacer les exercices actuels par ce modèle ?')) return;
+  s.exercises = tpl.exercises.map(ex=>({
+    name: ex.name,
+    sets: ex.sets.map(st=>({...st, done:false}))
+  }));
+  save(); buildMusculation();
+}
+
+function deleteTemplate(id){
+  if(!confirm('Supprimer ce modèle ?')) return;
+  templates = templates.filter(t=>t.id!==id);
+  saveTemplates();
+  buildMusculation();
+}
+
+function renderTemplates(){
+  const card = document.getElementById('card-templates');
+  const el = document.getElementById('templates-list');
+  if(!templates.length){ card.style.display='none'; return; }
+  card.style.display='block';
+  el.innerHTML = templates.map(t=>`
+    <div class="tpl-row">
+      <div>
+        <div class="tpl-name">${t.name}</div>
+        <div class="tpl-meta">${t.exercises.map(e=>e.name).join(' · ')}</div>
+      </div>
+      <div class="tpl-actions">
+        <button class="tpl-use-btn" onclick="applyTemplate(${t.id})">Utiliser</button>
+        <button class="tpl-del-btn" onclick="deleteTemplate(${t.id})">×</button>
+      </div>
+    </div>`).join('');
 }
 
 function getBestSet(name){
@@ -901,7 +1030,7 @@ function toggleUnit(){
 }
 
 function backupJSON() {
-  const data = JSON.stringify(DB, null, 2);
+  const data = JSON.stringify({ ...DB, templates, customExercises }, null, 2);
   const blob = new Blob([data], { type: 'application/json;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -923,8 +1052,9 @@ function restoreJSON(input) {
         input.value = '';
         return;
       }
-      DB = data;
-      if (!DB.activities) DB.activities = [];
+      DB = { sessions: data.sessions, activities: data.activities || [] };
+      if (data.templates) { templates = data.templates; saveTemplates(); }
+      if (data.customExercises) { customExercises = data.customExercises; saveCustomExercises(); }
       save();
       buildDashboard();
       alert('✅ Données restaurées avec succès !');
