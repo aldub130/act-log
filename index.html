@@ -665,12 +665,14 @@ function renderExercises(session){
       const durCell = hasDuration
         ? `<td><input class="num-in" type="number" value="${st.durMin||0}" min="0" max="99" inputmode="numeric" style="width:40px" onchange="updateSet(${ei},${si},'durMin',this.value)">m <input class="num-in" type="number" value="${st.durSec||0}" min="0" max="59" inputmode="numeric" style="width:40px" onchange="updateSet(${ei},${si},'durSec',this.value)">s</td>`
         : '';
+      const dispWeight = weightUnit === 'lbs' ? Math.round(st.weight / 0.453592 * 10) / 10 : st.weight;
       return `<tr>
         <td>Série ${si+1}</td>
         <td><input class="num-in" type="number" value="${st.reps}" min="0" max="100" inputmode="numeric" onchange="updateSet(${ei},${si},'reps',this.value)"> reps</td>
-        <td><input class="num-in" type="number" value="${st.weight}" min="0" max="500" step="0.5" inputmode="decimal" onchange="updateSet(${ei},${si},'weight',this.value)"> kg</td>
+        <td><input class="num-in" type="number" value="${dispWeight}" min="0" max="1000" step="0.5" inputmode="decimal" onchange="updateSetWeight(${ei},${si},this.value)"> ${weightUnit}</td>
         ${durCell}
         <td><button class="chk-btn${st.done?' done':''}" onclick="toggleSet(${ei},${si},this)">${st.done?'✓':'○'}</button></td>
+        <td><button class="rm-btn" style="font-size:14px;color:var(--cm)" onclick="removeSet(${ei},${si})">−</button></td>
       </tr>`;
     }).join('');
     const durHeader = hasDuration ? '<th>Durée</th>' : '';
@@ -684,7 +686,7 @@ function renderExercises(session){
         <button class="rm-btn" title="Supprimer" onclick="removeEx(${ei})">×</button>
       </div>
       <table class="sets-tbl">
-        <thead><tr><th></th><th>Reps</th><th>Poids</th>${durHeader}<th>✓</th></tr></thead>
+        <thead><tr><th></th><th>Reps</th><th>Poids</th>${durHeader}<th>✓</th><th></th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
       <div style="display:flex;gap:6px;margin-top:6px">
@@ -711,6 +713,22 @@ function updateSet(ei,si,field,val){
   const s=getSession(activeDate);
   s.exercises[ei].sets[si][field]=parseFloat(val)||0;
   save();
+  renderSummary(s);
+}
+
+function updateSetWeight(ei,si,val){
+  const s=getSession(activeDate);
+  const raw=parseFloat(val)||0;
+  s.exercises[ei].sets[si].weight=weightUnit==='lbs'?Math.round(raw*0.453592*100)/100:raw;
+  save();
+  renderSummary(s);
+}
+
+function removeSet(ei,si){
+  const s=getSession(activeDate);
+  s.exercises[ei].sets.splice(si,1);
+  save();
+  renderExercises(s);
   renderSummary(s);
 }
 
