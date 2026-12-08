@@ -493,6 +493,17 @@ body {
         <span style="color:var(--text3);font-size:13px">sec</span>
       </div>
     </div>
+    <div class="frow" style="display:flex;align-items:center;justify-content:space-between">
+      <div class="flbl" style="margin-bottom:0">Exercice unilatéral</div>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+        <span style="font-size:12px;color:var(--text3)" id="uni-label">Non</span>
+        <div style="position:relative;width:40px;height:22px" onclick="document.getElementById('ex-unilateral').click()">
+          <input type="checkbox" id="ex-unilateral" style="opacity:0;position:absolute;width:0;height:0" onchange="document.getElementById('uni-label').textContent=this.checked?'Oui':'Non';document.getElementById('uni-track').style.background=this.checked?'var(--t4)':'var(--border-med)';document.getElementById('uni-thumb').style.left=this.checked?'20px':'2px'">
+          <div id="uni-track" style="position:absolute;inset:0;border-radius:11px;background:var(--border-med);transition:background .2s"></div>
+          <div id="uni-thumb" style="position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:left .2s"></div>
+        </div>
+      </label>
+    </div>
     <div class="mact">
       <button class="btn-cancel" onclick="closeModals()">Annuler</button>
       <button class="btn-save" onclick="saveExercise()">Ajouter</button>
@@ -657,7 +668,7 @@ function renderExercises(session){
     return;
   }
   el.innerHTML = session.exercises.map((ex,ei)=>{
-    const vol = ex.sets.reduce((t,st)=>t+st.reps*st.weight,0);
+    const vol = ex.sets.reduce((t,st)=>t+st.reps*(ex.unilateral?2:1)*st.weight,0);
     const best = getBestSet(ex.name);
     const isPR = ex.sets.some(st=>best && st.weight>=(best.weight) && st.reps>=(best.reps) && session.date===activeDate);
     const hasDuration = ex.sets.some(st=>st.durMin||st.durSec);
@@ -668,7 +679,7 @@ function renderExercises(session){
       const dispWeight = weightUnit === 'lbs' ? Math.round(st.weight / 0.453592 * 10) / 10 : st.weight;
       return `<tr>
         <td>Série ${si+1}</td>
-        <td><input class="num-in" type="number" value="${st.reps}" min="0" max="100" inputmode="numeric" onchange="updateSet(${ei},${si},'reps',this.value)"> reps</td>
+        <td><input class="num-in" type="number" value="${st.reps}" min="0" max="100" inputmode="numeric" onchange="updateSet(${ei},${si},'reps',this.value)"> ${ex.unilateral?'<span style="font-size:11px;color:var(--t4)">×côté</span>':'reps'}</td>
         <td><input class="num-in" type="number" value="${dispWeight}" min="0" max="1000" step="0.5" inputmode="decimal" onchange="updateSetWeight(${ei},${si},this.value)"> ${weightUnit}</td>
         ${durCell}
         <td><button class="chk-btn${st.done?' done':''}" onclick="toggleSet(${ei},${si},this)">${st.done?'✓':'○'}</button></td>
@@ -680,6 +691,7 @@ function renderExercises(session){
       <div class="ex-head">
         <div class="ex-title">${ex.name}</div>
         <span class="vol-pill">${vol > 0 ? Math.round(vol).toLocaleString()+' kg' : 'Poids du corps'}</span>
+        ${ex.unilateral?'<span style="font-size:11px;font-weight:600;padding:2px 7px;border-radius:20px;background:var(--tl);color:var(--t4);border:0.5px solid var(--tm)">🔄 ×2</span>':''}
         ${isPR?'<span class="pr-pill">PR !</span>':''}
         <button class="reorder-btn" onclick="moveEx(${ei},-1)" ${ei===0?'disabled':''}>↑</button>
         <button class="reorder-btn" onclick="moveEx(${ei},1)" ${ei===session.exercises.length-1?'disabled':''}>↓</button>
@@ -692,6 +704,7 @@ function renderExercises(session){
       <div style="display:flex;gap:6px;margin-top:6px">
         <button class="add-set-btn" style="flex:2" onclick="addSet(${ei})">+ Série</button>
         <button class="add-set-btn" style="flex:3" onclick="toggleDuration(${ei})">⏱ ${hasDuration?'Retirer durée':'Ajouter durée'}</button>
+        <button class="add-set-btn" style="flex:3;${ex.unilateral?'background:var(--tl);color:var(--t4);border-color:var(--tm)':''}" onclick="toggleUnilateral(${ei})">🔄 ${ex.unilateral?'Bilatéral':'Unilatéral'}</button>
       </div>
     </div>${ei<session.exercises.length-1?'<hr class="ex-divider">':''}`;
   }).join('');
@@ -702,7 +715,7 @@ function renderSummary(session){
   if(!session.exercises.length){ card.style.display='none'; return; }
   card.style.display='block';
   let vol=0,sets=0,reps=0;
-  session.exercises.forEach(ex=>ex.sets.forEach(st=>{ vol+=st.reps*st.weight; sets++; reps+=st.reps; }));
+  session.exercises.forEach(ex=>ex.sets.forEach(st=>{ vol+=st.reps*(ex.unilateral?2:1)*st.weight; sets++; reps+=st.reps*(ex.unilateral?2:1); }));
   document.getElementById('sum-grid').innerHTML=`
     <div class="sum-box"><div class="sum-n" style="color:var(--t)">${vol > 0 ? Math.round(vol).toLocaleString()+' kg' : '—'}</div><div class="sum-l">volume</div></div>
     <div class="sum-box"><div class="sum-n" style="color:var(--g)">${sets}</div><div class="sum-l">séries</div></div>
@@ -744,6 +757,12 @@ function addSet(ei){
   const s=getSession(activeDate);
   const last=s.exercises[ei].sets.slice(-1)[0]||{reps:10,weight:0};
   s.exercises[ei].sets.push({reps:last.reps,weight:last.weight,durMin:last.durMin||0,durSec:last.durSec||0,done:false});
+  save(); renderExercises(s); renderSummary(s);
+}
+
+function toggleUnilateral(ei){
+  const s=getSession(activeDate);
+  s.exercises[ei].unilateral=!s.exercises[ei].unilateral;
   save(); renderExercises(s); renderSummary(s);
 }
 
@@ -959,8 +978,9 @@ function saveExercise(){
   const poids = weightUnit === 'lbs' ? Math.round(poidsRaw * 0.453592 * 100) / 100 : poidsRaw;
   const durMin=parseInt(document.getElementById('ex-durmin').value)||0;
   const durSec=parseInt(document.getElementById('ex-dursec').value)||0;
+  const unilateral=document.getElementById('ex-unilateral').checked;
   const s=getSession(activeDate);
-  s.exercises.push({name,sets:Array.from({length:sets},()=>({reps,weight:poids,durMin,durSec,done:false}))});
+  s.exercises.push({name,unilateral,sets:Array.from({length:sets},()=>({reps,weight:poids,durMin,durSec,done:false}))});
   save(); closeModals(); buildMusculation();
 }
 
@@ -992,6 +1012,17 @@ function closeModals(){
         <input type="number" id="ex-dursec" placeholder="0" min="0" max="59" inputmode="numeric" style="flex:1;padding:11px 12px;border-radius:var(--radius-sm);border:0.5px solid var(--border-med);background:var(--bg);font-size:14px;color:var(--text);font-family:'DM Sans',sans-serif;-webkit-appearance:none">
         <span style="color:var(--text3);font-size:13px">sec</span>
       </div>
+    </div>
+    <div class="frow" style="display:flex;align-items:center;justify-content:space-between">
+      <div class="flbl" style="margin-bottom:0">Exercice unilatéral</div>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+        <span style="font-size:12px;color:var(--text3)" id="uni-label">Non</span>
+        <div style="position:relative;width:40px;height:22px" onclick="document.getElementById('ex-unilateral').click()">
+          <input type="checkbox" id="ex-unilateral" style="opacity:0;position:absolute;width:0;height:0" onchange="document.getElementById('uni-label').textContent=this.checked?'Oui':'Non';document.getElementById('uni-track').style.background=this.checked?'var(--t4)':'var(--border-med)';document.getElementById('uni-thumb').style.left=this.checked?'20px':'2px'">
+          <div id="uni-track" style="position:absolute;inset:0;border-radius:11px;background:var(--border-med);transition:background .2s"></div>
+          <div id="uni-thumb" style="position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:left .2s"></div>
+        </div>
+      </label>
     </div>
     <div class="mact">
       <button class="btn-cancel" onclick="closeModals()">Annuler</button>
