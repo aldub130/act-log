@@ -540,8 +540,11 @@ function removeCustomExercise(name){
 }
 
 function save(){ localStorage.setItem('fittrack_db', JSON.stringify(DB)); }
-function todayStr(){ return new Date().toISOString().split('T')[0]; }
-function fmtDate(ds){ const d=new Date(ds); return d.getDate()+' '+MONTHS[d.getMonth()]; }
+function isoLocal(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function parseLocal(ds){ const [y,m,dd]=ds.split('-').map(Number); return new Date(y,m-1,dd); }
+function exVol(e){ return e.sets.reduce((t,st)=>t+st.reps*(e.unilateral?2:1)*st.weight,0); }
+function todayStr(){ return isoLocal(new Date()); }
+function fmtDate(ds){ const d=parseLocal(ds); return d.getDate()+' '+MONTHS[d.getMonth()]; }
 
 function nav(view, btn){
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
@@ -563,7 +566,7 @@ function buildDashboard(){
   const ts = todayStr();
   for(let i=0;i<7;i++){
     const d=new Date(now); d.setDate(now.getDate()-dow+i);
-    const ds=d.toISOString().split('T')[0];
+    const ds=isoLocal(d);
     const hasAct = DB.sessions.some(s=>s.date===ds&&s.exercises.length>0);
     const isToday = ds===ts;
     const isFut = ds>ts;
@@ -576,7 +579,7 @@ function buildDashboard(){
   // stats
   const totalSeances = DB.sessions.filter(s=>s.date>=mStart && s.exercises.length>0).length;
   let totalVol = 0;
-  DB.sessions.filter(s=>s.date>=mStart).forEach(s=>s.exercises.forEach(e=>e.sets.forEach(st=>{ totalVol+=st.reps*st.weight; })));
+  DB.sessions.filter(s=>s.date>=mStart).forEach(s=>s.exercises.forEach(e=>totalVol+=exVol(e)));
   const exSet = new Set(DB.sessions.flatMap(s=>s.exercises.map(e=>e.name)));
   const streak = calcStreak();
   document.getElementById('d-seances').textContent = totalSeances;
@@ -591,7 +594,7 @@ function buildDashboard(){
 
   if(!allRecent.length){ el.innerHTML='<div class="empty">Aucune séance — c\'est le moment de commencer !</div>'; return; }
   el.innerHTML = allRecent.map(item=>{
-    const vol=item.exercises.reduce((t,e)=>t+e.sets.reduce((t2,st)=>t2+st.reps*st.weight,0),0);
+    const vol=item.exercises.reduce((t,e)=>t+exVol(e),0);
     return `<div class="workout-row">
       <div class="wico muscu">💪</div>
       <div class="winfo">
@@ -609,7 +612,7 @@ function calcStreak(){
   );
   let streak=0, d=new Date();
   while(true){
-    const ds=d.toISOString().split('T')[0];
+    const ds=isoLocal(d);
     if(allDates.has(ds)){ streak++; d.setDate(d.getDate()-1); }
     else break;
   }
@@ -628,9 +631,9 @@ function getSession(date){
 function getTodaySession(){ return getSession(activeDate); }
 
 function changeDay(delta){
-  const d = new Date(activeDate);
+  const d = parseLocal(activeDate);
   d.setDate(d.getDate() + delta);
-  activeDate = d.toISOString().split('T')[0];
+  activeDate = isoLocal(d);
   buildMusculation();
 }
 
@@ -648,8 +651,8 @@ function buildMusculation(){
     label.className = 'date-nav-label today';
     ct.textContent = 'Séance du jour';
   } else {
-    const d = new Date(activeDate);
-    const diff = Math.round((new Date(todayStr()) - d) / 86400000);
+    const d = parseLocal(activeDate);
+    const diff = Math.round((parseLocal(todayStr()) - d) / 86400000);
     label.textContent = d.getDate()+' '+MONTHS[d.getMonth()]+' '+d.getFullYear();
     label.className = 'date-nav-label';
     ct.textContent = diff > 0 ? `Séance passée (il y a ${diff}j)` : `Séance future`;
@@ -668,7 +671,7 @@ function renderExercises(session){
     return;
   }
   el.innerHTML = session.exercises.map((ex,ei)=>{
-    const vol = ex.sets.reduce((t,st)=>t+st.reps*(ex.unilateral?2:1)*st.weight,0);
+    const vol = exVol(ex);
     const best = getBestSet(ex.name);
     const isPR = ex.sets.some(st=>best && st.weight>=(best.weight) && st.reps>=(best.reps) && session.date===activeDate);
     const hasDuration = ex.sets.some(st=>st.durMin||st.durSec);
@@ -808,6 +811,7 @@ function saveTemplate(){
   const s = getSession(activeDate);
   const exercises = s.exercises.map(ex=>({
     name: ex.name,
+    unilateral: !!ex.unilateral,
     sets: ex.sets.map(st=>({reps:st.reps, weight:st.weight, durMin:st.durMin||0, durSec:st.durSec||0, done:false}))
   }));
   templates.push({ id: Date.now(), name, exercises });
@@ -823,6 +827,7 @@ function applyTemplate(id){
   if(s.exercises.length && !confirm('Remplacer les exercices actuels par ce modèle ?')) return;
   s.exercises = tpl.exercises.map(ex=>({
     name: ex.name,
+    unilateral: !!ex.unilateral,
     sets: ex.sets.map(st=>({...st, done:false}))
   }));
   save(); buildMusculation();
@@ -899,7 +904,7 @@ function buildProgression(){
   let curStreak=0,bestStreak=0;
   const d=new Date();
   while(true){
-    const ds=d.toISOString().split('T')[0];
+    const ds=isoLocal(d);
     if(allDates.has(ds)){curStreak++;d.setDate(d.getDate()-1);}
     else break;
   }
@@ -908,8 +913,8 @@ function buildProgression(){
   sorted.forEach((ds,i)=>{
     if(i===0){consecutive=1;}
     else{
-      const prev=new Date(sorted[i-1]); prev.setDate(prev.getDate()+1);
-      if(prev.toISOString().split('T')[0]===ds) consecutive++;
+      const prev=parseLocal(sorted[i-1]); prev.setDate(prev.getDate()+1);
+      if(isoLocal(prev)===ds) consecutive++;
       else consecutive=1;
     }
     if(consecutive>bestStreak)bestStreak=consecutive;
@@ -925,7 +930,7 @@ function buildProgression(){
   const sessions=[...DB.sessions].filter(s=>s.exercises.length>0).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,15);
   if(!sessions.length){histEl.innerHTML='<div class="empty">Aucune séance muscu enregistrée</div>';return;}
   histEl.innerHTML=sessions.map(s=>{
-    const vol=s.exercises.reduce((t,e)=>t+e.sets.reduce((t2,st)=>t2+st.reps*st.weight,0),0);
+    const vol=s.exercises.reduce((t,e)=>t+exVol(e),0);
     return `<div class="hist-block" onclick="showSession('${s.date}')" style="cursor:pointer">
       <div class="hist-hdr">
         <span class="hist-date">${fmtDate(s.date)}</span>
@@ -934,6 +939,7 @@ function buildProgression(){
       ${s.exercises.map(e=>{
         const sDesc=e.sets.map(st=>{
           let d=st.weight > 0 ? `${st.reps}×${st.weight}kg` : `${st.reps} reps`;
+          if(e.unilateral) d+=' /côté';
           if(st.durMin||st.durSec) d+=` ${st.durMin||0}m${st.durSec||0}s`;
           return d;
         }).join(', ');
@@ -1034,24 +1040,25 @@ function showSession(date){
   const s = DB.sessions.find(s=>s.date===date);
   if(!s || !s.exercises.length) return;
 
-  const d = new Date(date);
+  const d = parseLocal(date);
   const label = d.getDate()+' '+MONTHS[d.getMonth()]+' '+d.getFullYear();
 
   let html = `<div style="margin-bottom:12px;font-size:13px;font-weight:600;color:var(--text2)">${label}</div>`;
 
   s.exercises.forEach(ex => {
-    const vol = ex.sets.reduce((t,st)=>t+st.reps*st.weight,0);
+    const vol = exVol(ex);
     html += `<div class="ex-block">
       <div class="ex-head">
         <div class="ex-title">${ex.name}</div>
         <span class="vol-pill">${vol > 0 ? Math.round(vol).toLocaleString()+' kg' : 'Poids du corps'}</span>
+        ${ex.unilateral?'<span style="font-size:11px;font-weight:600;padding:2px 7px;border-radius:20px;background:var(--tl);color:var(--t4);border:0.5px solid var(--tm)">🔄 ×2</span>':''}
       </div>
       <table class="sets-tbl">
         <thead><tr><th></th><th>Reps</th><th>Poids</th><th>Durée</th><th>Statut</th></tr></thead>
         <tbody>
           ${ex.sets.map((st,si)=>`<tr>
             <td>Série ${si+1}</td>
-            <td style="font-family:'DM Mono',monospace">${st.reps}</td>
+            <td style="font-family:'DM Mono',monospace">${st.reps}${ex.unilateral?' /côté':''}</td>
             <td style="font-family:'DM Mono',monospace">${st.weight > 0 ? st.weight+' kg' : '—'}</td>
             <td style="font-family:'DM Mono',monospace">${(st.durMin||st.durSec) ? (st.durMin||0)+'m'+(st.durSec||0)+'s' : '—'}</td>
             <td>${st.done ? '<span style="color:var(--g)">✓</span>' : '<span style="color:var(--text3)">○</span>'}</td>
