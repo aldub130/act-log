@@ -434,6 +434,11 @@ body {
     <!-- PROGRESSION -->
     <div class="view" id="view-progression">
       <div class="card">
+        <div class="ct">Objectifs prochaine séance</div>
+        <div id="sugg-list"></div>
+        <div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.4">Progression double : tu ajoutes des reps jusqu'à 12, puis le poids augmente et les reps redescendent.</div>
+      </div>
+      <div class="card">
         <div class="ct">Records personnels muscu</div>
         <div id="pr-list"></div>
       </div>
@@ -478,8 +483,9 @@ body {
     <div class="flbl">Exercice</div>
     <div class="presets-wrap" id="ex-presets"></div>
     <div class="frow">
-      <input type="text" id="ex-custom" placeholder="Ou saisir un exercice personnalisé...">
+      <input type="text" id="ex-custom" placeholder="Ou saisir un exercice personnalisé..." oninput="showSuggestion(this.value.trim())">
     </div>
+    <div id="ex-sugg" style="display:none"></div>
     <div class="frow-row">
       <div class="frow"><div class="flbl">Séries</div><input type="number" id="ex-sets" value="3" min="1" max="20" inputmode="numeric"></div>
       <div class="frow"><div class="flbl">Reps</div><input type="number" id="ex-reps" value="10" min="1" max="100" inputmode="numeric"></div>
@@ -876,7 +882,104 @@ function get1RM(name){
 }
 
 // ─── PROGRESSION ──────────────────────────────────────────────
+// ─── SUGGESTIONS DE PROGRESSION ───────────────────────────────
+const REP_TOP = 12;
+function lastPerformance(name){
+  const today = todayStr();
+  const past = DB.sessions
+    .filter(s=>s.date<=today && s.exercises.some(e=>e.name===name && e.sets.length))
+    .sort((a,b)=>b.date.localeCompare(a.date));
+  if(!past.length) return null;
+  const ex = past[0].exercises.find(e=>e.name===name && e.sets.length);
+  return { date: past[0].date, ex };
+}
+
+function suggestNext(name){
+  const last = lastPerformance(name);
+  if(!last) return null;
+  const ex = last.ex;
+  const sets = ex.sets.length;
+  const weight = Math.max(...ex.sets.map(st=>st.weight));
+  const minReps = Math.min(...ex.sets.map(st=>st.reps));
+  const mult = ex.unilateral ? 2 : 1;
+  const lastVol = ex.sets.reduce((t,st)=>t+st.reps*st.weight*mult,0);
+  let nWeight = weight, nReps, reason;
+  if(minReps >= REP_TOP){
+    if(weight > 0){
+      const inc = Math.max(1, Math.round(weight*0.05*2)/2);
+      nWeight = Math.round((weight+inc)*100)/100;
+      const eq = Math.round(30*(weight*(1+REP_TOP/30)/nWeight - 1));
+      nReps = Math.min(10, Math.max(6, eq));
+      reason = REP_TOP+' reps partout : on monte le poids (le volume peut baisser un peu, l\'intensité monte).';
+    } else {
+      nReps = minReps + 2;
+      reason = 'Poids du corps : ajoute quelques reps.';
+    }
+  } else {
+    nReps = minReps + 1;
+    reason = weight > 0 ? 'Même poids, vise 1 rep de plus par série.' : 'Vise 1 rep de plus par série.';
+  }
+  const nextVol = sets*nReps*nWeight*mult;
+  return { sets, reps:nReps, weight:nWeight, unilateral:!!ex.unilateral, reason,
+           lastVol, nextVol, last:{reps:minReps, weight}, date:last.date };
+}
+
+function fmtW(kg){ return weightUnit==='lbs' ? Math.round(kg/0.453592*10)/10+' lbs' : kg+' kg'; }
+
+function suggestLine(sg){
+  const side = sg.unilateral ? ' /côté' : '';
+  return `${sg.sets} × ${sg.reps}${side}${sg.weight>0 ? ' à '+fmtW(sg.weight) : ''}`;
+}
+
+function showSuggestion(name){
+  const el = document.getElementById('ex-sugg');
+  if(!el) return;
+  const sg = name ? suggestNext(name) : null;
+  if(!sg){ el.style.display='none'; el.innerHTML=''; return; }
+  const dispW = weightUnit==='lbs' ? Math.round(sg.weight/0.453592*10)/10 : sg.weight;
+  el.style.display='block';
+  el.innerHTML = `<div style="background:var(--tl);border:0.5px solid var(--tm);border-radius:var(--radius-sm);padding:10px 12px;margin-bottom:12px">
+    <div style="font-size:11px;font-weight:600;color:var(--t);text-transform:uppercase;letter-spacing:.04em">Objectif suggéré</div>
+    <div style="font-size:15px;font-weight:600;color:var(--t4);margin:2px 0">${suggestLine(sg)}</div>
+    <div style="font-size:12px;color:var(--text2)">${sg.reason}</div>
+    <button onclick="applySuggestion('${name.replace(/'/g,"\\'")}')" style="margin-top:8px;padding:5px 12px;border-radius:20px;border:0.5px solid var(--tm);background:var(--card);color:var(--t);font-size:12px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif">Utiliser</button>
+  </div>`;
+}
+
+function applySuggestion(name){
+  const sg = suggestNext(name);
+  if(!sg) return;
+  document.getElementById('ex-sets').value = sg.sets;
+  document.getElementById('ex-reps').value = sg.reps;
+  document.getElementById('ex-poids').value = weightUnit==='lbs' ? Math.round(sg.weight/0.453592*10)/10 : sg.weight;
+  const u = document.getElementById('ex-unilateral');
+  if(u && u.checked !== sg.unilateral){ u.click(); }
+}
+
+function renderSuggestions(){
+  const el = document.getElementById('sugg-list');
+  const names = [...new Set(DB.sessions.flatMap(s=>s.exercises.map(e=>e.name)))];
+  const rows = names.map(n=>({n, sg:suggestNext(n)})).filter(r=>r.sg)
+    .sort((a,b)=>b.sg.date.localeCompare(a.sg.date));
+  if(!rows.length){ el.innerHTML='<div class="empty">Enregistre des séances pour recevoir des objectifs</div>'; return; }
+  el.innerHTML = rows.map(({n,sg})=>{
+    const diff = sg.lastVol>0 ? Math.round((sg.nextVol/sg.lastVol-1)*100) : null;
+    const volTxt = sg.nextVol>0
+      ? Math.round(sg.nextVol).toLocaleString()+' kg'+(diff!==null ? ` (${diff>=0?'+':''}${diff} %)` : '')
+      : '';
+    return `<div class="prog-row">
+      <div class="prog-ico">🎯</div>
+      <div class="prog-name">${n}</div>
+      <div class="prog-right">
+        <div class="prog-val">${suggestLine(sg)}</div>
+        <div class="prog-sub">${volTxt ? 'Volume visé : '+volTxt : sg.reason}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
 function buildProgression(){
+  renderSuggestions();
   // PRs
   const allNames=[...new Set(DB.sessions.flatMap(s=>s.exercises.map(e=>e.name)))];
   const prEl=document.getElementById('pr-list');
@@ -962,6 +1065,7 @@ function openExModal(){
   el.innerHTML = html;
   document.getElementById('ex-custom').value='';
   document.getElementById('ex-poids').value='';
+  showSuggestion('');
   document.getElementById('unit-toggle').textContent = weightUnit;
   document.getElementById('modal-ex').classList.add('open');
 }
@@ -971,6 +1075,7 @@ function selP(name,el){
   document.querySelectorAll('#ex-presets .chip').forEach(c=>c.classList.remove('sel'));
   el.classList.add('sel');
   document.getElementById('ex-custom').value='';
+  showSuggestion(name);
 }
 
 function saveExercise(){
@@ -1004,8 +1109,9 @@ function closeModals(){
     <div class="flbl">Exercice</div>
     <div class="presets-wrap" id="ex-presets">${PRESETS.map(p=>`<div class="chip" onclick="selP('${p}',this)">${p}</div>`).join('')}${customChips}</div>
     <div class="frow">
-      <input type="text" id="ex-custom" placeholder="Ou saisir un exercice personnalisé...">
+      <input type="text" id="ex-custom" placeholder="Ou saisir un exercice personnalisé..." oninput="showSuggestion(this.value.trim())">
     </div>
+    <div id="ex-sugg" style="display:none"></div>
     <div class="frow-row">
       <div class="frow"><div class="flbl">Séries</div><input type="number" id="ex-sets" value="3" min="1" max="20" inputmode="numeric"></div>
       <div class="frow"><div class="flbl">Reps</div><input type="number" id="ex-reps" value="10" min="1" max="100" inputmode="numeric"></div>
